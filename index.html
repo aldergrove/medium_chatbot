@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+    <meta charset="UTF-8">
+    <title>medium_chatbot</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 40px auto;
+            line-height: 1.4;
+        }
+
+        h1 {
+            margin-bottom: 8px;
+        }
+
+        #chat-container {
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            padding: 16px;
+            height: 320px;
+            overflow-y: auto;
+            margin-bottom: 12px;
+            background: #fafafa;
+        }
+
+        .message {
+            margin-bottom: 8px;
+        }
+
+        .user {
+            font-weight: bold;
+        }
+
+        .bot {
+            font-weight: bold;
+        }
+
+        #input-row {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 24px;
+        }
+
+        #user-input {
+            flex: 1;
+            padding: 6px;
+        }
+
+        button {
+            padding: 6px 12px;
+            cursor: pointer;
+        }
+
+        #kb-editor {
+            border-top: 1px solid #ddd;
+            padding-top: 16px;
+        }
+
+        #kb-editor h2 {
+            font-size: 18px;
+            margin-bottom: 8px;
+        }
+
+        .field {
+            margin-bottom: 8px;
+        }
+
+        .field label {
+            display: block;
+            font-size: 14px;
+            margin-bottom: 4px;
+        }
+
+        .field input[type="text"],
+        .field textarea {
+            width: 100%;
+            padding: 6px;
+            box-sizing: border-box;
+        }
+
+        #kb-info {
+            font-size: 12px;
+            color: #666;
+            margin-bottom: 8px;
+        }
+
+        #kb-list {
+            font-size: 13px;
+            background: #f5f5f5;
+            border-radius: 4px;
+            padding: 8px;
+            max-height: 150px;
+            overflow-y: auto;
+            margin-top: 8px;
+        }
+
+        .kb-item {
+            margin-bottom: 4px;
+        }
+    </style>
+</head>
+<body>
+<h1>medium_chatbot</h1>
+<p>
+    Tämä versio käyttää yksinkertaista tekstien samankaltaisuuteen perustuvaa logiikkaa:
+    se etsii tietokannasta kysymyksen, joka muistuttaa eniten käyttäjän kysymystä, ja palauttaa sen vastauksen.
+</p>
+
+<div id="chat-container"></div>
+
+<div id="input-row">
+    <input id="user-input" type="text" placeholder="Kirjoita kysymyksesi..." />
+    <button id="send-btn">Lähetä</button>
+</div>
+
+<div id="kb-editor">
+    <h2>Lisää uusi kysymys–vastaus tietokantaan</h2>
+    <p id="kb-info">
+        Kirjoita alle esimerkkikysymys ja siihen liittyvä vastaus. Botti käyttää kysymystekstiä vertailuun ja
+        etsii tulevaisuudessa samankaltaisia kysymyksiä.
+    </p>
+
+    <div class="field">
+        <label for="kb-question">Kysymys (esimerkkimuodossa):</label>
+        <input id="kb-question" type="text" placeholder="esim. Mitkä ovat aukioloaikanne?" />
+    </div>
+
+    <div class="field">
+        <label for="kb-answer">Vastaus:</label>
+        <textarea id="kb-answer" rows="3" placeholder="Kirjoita tähän vastaus, jonka botti antaa tähän kysymykseen."></textarea>
+    </div>
+
+    <button id="kb-add-btn">Lisää tietokantaan</button>
+    <button id="kb-reset-btn" style="margin-left:8px;">Nollaa ja palauta oletustietokanta</button>
+
+    <div id="kb-list"></div>
+</div>
+
+<script>
+    const STORAGE_KEY = "mediumChatbotKnowledgeBase_v1";
+
+    // Oletustietokanta: kysymys–vastaus-parit
+    const defaultKnowledgeBase = [
+        {
+            question: "Hei, mitä palvelua tarjoat?",
+            answer: "Hei! Olen medium_chatbot, yksinkertainen asiakaspalvelubotti. Vastaan usein kysyttyihin kysymyksiin."
+        },
+        {
+            question: "Mitkä ovat aukioloaikanne?",
+            answer: "Olemme avoinna arkisin klo 9–17."
+        },
+        {
+            question: "Miten teihin saa yhteyden?",
+            answer: "Meihin saa yhteyden sähköpostilla osoitteesta asiakaspalvelu@example.com."
+        },
+        {
+            question: "Missä sijaitsette?",
+            answer: "Toimipisteemme sijaitsee Helsingin keskustassa."
+        }
+    ];
+
+    let knowledgeBase = [];
+
+    function loadKnowledgeBase() {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) {
+            knowledgeBase = [...defaultKnowledgeBase];
+            return;
+        }
+        try {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+                knowledgeBase = parsed;
+            } else {
+                knowledgeBase = [...defaultKnowledgeBase];
+            }
+        } catch (e) {
+            console.error("Tietokannan lataus epäonnistui, käytetään oletusta:", e);
+            knowledgeBase = [...defaultKnowledgeBase];
+        }
+    }
+
+    function saveKnowledgeBase() {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(knowledgeBase));
+        renderKnowledgeBaseList();
+    }
+
+    function renderKnowledgeBaseList() {
+        const container = document.getElementById("kb-list");
+        if (!knowledgeBase.length) {
+            container.textContent = "Tietokanta on tyhjä.";
+            return;
+        }
+
+        container.innerHTML = "<strong>Tietokannan sisältö (kysymys → vastaus):</strong><br>";
+        knowledgeBase.forEach((item, index) => {
+            const div = document.createElement("div");
+            div.classList.add("kb-item");
+            div.textContent = (index + 1) + ". \"" + item.question + "\" → " + item.answer;
+            container.appendChild(div);
+        });
+    }
+
+    // Yksinkertainen tekstin esikäsittely: pienet kirjaimet, välimerkit pois, pilkotaan sanoiksi
+    function tokenize(text) {
+        return text
+            .toLowerCase()
+            .replace(/[^a-zåäöö0-9\s]/gi, " ")
+            .split(/\s+/)
+            .filter(Boolean);
+    }
+
+    // Jaccard-samankaltaisuus: |leikkaus| / |unioni|
+    function jaccardSimilarity(tokensA, tokensB) {
+        const setA = new Set(tokensA);
+        const setB = new Set(tokensB);
+
+        let intersectionCount = 0;
+        for (const t of setA) {
+            if (setB.has(t)) {
+                intersectionCount++;
+            }
+        }
+
+        const unionSize = new Set([...setA, ...setB]).size;
+        if (unionSize === 0) return 0;
+
+        return intersectionCount / unionSize;
+    }
+
+    // "Älykäs" haun logiikka: etsi kysymys, joka on samankaltaisin käyttäjän viestiin
+    function findBestAnswer(message) {
+        const userTokens = tokenize(message);
+
+        let bestScore = 0;
+        let bestItem = null;
+
+        for (const item of knowledgeBase) {
+            const questionTokens = tokenize(item.question);
+            const score = jaccardSimilarity(userTokens, questionTokens);
+
+            if (score > bestScore) {
+                bestScore = score;
+                bestItem = item;
+            }
+        }
+
+        // Yksinkertainen kynnys: jos samankaltaisuus on hyvin pieni, sanotaan ettei osata vastata
+        const THRESHOLD = 0.1;
+
+        if (bestItem && bestScore >= THRESHOLD) {
+            return bestItem.answer + " (sisäinen samankaltaisuuspisteet: " + bestScore.toFixed(2) + ")";
+        }
+
+        return "En osaa vielä vastata tähän kysymykseen. Voit lisätä uuden kysymys–vastaus-parin alempana olevaan tietokantaan.";
+    }
+
+    // Chat-käyttöliittymä
+    const chatContainer = document.getElementById("chat-container");
+    const userInput = document.getElementById("user-input");
+    const sendBtn = document.getElementById("send-btn");
+
+    function addMessage(sender, text, senderClass) {
+        const div = document.createElement("div");
+        div.classList.add("message");
+        const labelClass = senderClass || (sender === "Sinä" ? "user" : "bot");
+        div.innerHTML = `<span class="${labelClass}">${sender}:</span> ${text}`;
+        chatContainer.appendChild(div);
+        chatContainer.scrollTop = chatContainer.scrollHeight;
+    }
+
+    function handleSend() {
+        const text = userInput.value.trim();
+        if (!text) return;
+
+        addMessage("Sinä", text, "user");
+        const answer = findBestAnswer(text);
+        addMessage("medium_chatbot", answer, "bot");
+
+        userInput.value = "";
+        userInput.focus();
+    }
+
+    sendBtn.addEventListener("click", handleSend);
+    userInput.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+            handleSend();
+        }
+    });
+
+    // Tietokannan muokkauslomake
+    const kbQuestionInput = document.getElementById("kb-question");
+    const kbAnswerInput = document.getElementById("kb-answer");
+    const kbAddBtn = document.getElementById("kb-add-btn");
+    const kbResetBtn = document.getElementById("kb-reset-btn");
+
+    kbAddBtn.addEventListener("click", () => {
+        const question = kbQuestionInput.value.trim();
+        const answer = kbAnswerInput.value.trim();
+
+        if (!question || !answer) {
+            alert("Anna sekä kysymys että vastaus.");
+            return;
+        }
+
+        knowledgeBase.push({ question, answer });
+        saveKnowledgeBase();
+
+        kbQuestionInput.value = "";
+        kbAnswerInput.value = "";
+        alert("Uusi kysymys–vastaus lisätty tietokantaan.");
+    });
+
+    kbResetBtn.addEventListener("click", () => {
+        if (!confirm("Haluatko varmasti nollata tietokannan ja palauttaa oletussisällön?")) {
+            return;
+        }
+        knowledgeBase = [...defaultKnowledgeBase];
+        saveKnowledgeBase();
+        alert("Tietokanta nollattu. Oletussisältö palautettu.");
+    });
+
+    // Alustus
+    loadKnowledgeBase();
+    renderKnowledgeBaseList();
+    addMessage("medium_chatbot", "Tervetuloa! Olen medium_chatbot. Kysy jotain, niin yritän löytää samankaltaisen kysymyksen tietokannasta ja antaa siihen vastauksen.", "bot");
+</script>
+</body>
+</html>
